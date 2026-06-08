@@ -1,0 +1,123 @@
+units           metal
+dimension       3
+boundary        p p f
+atom_style      atomic
+atom_modify     map hash
+
+variable        zbox equal 10 # * 5.44 Ang
+variable        zbox_up equal ${zbox}+10
+variable        zbox_b equal ${zbox}*5.5  
+
+variable 	z_layer equal 5
+variable 	z_thermo equal ${z_layer}+20
+
+variable        nsi_ini equal 32800
+
+variable        enAr equal 300 #eV
+
+variable 	seed equal 1
+
+variable        Ar_dep1 equal ${zbox_b}+10
+variable        Ar_dep2 equal ${zbox_b}+15
+
+variable        Sput_count equal ${zbox_b}+10
+variable        Sput_name string yield_sput_${enAr}_${seed}
+
+variable        Ar_N equal 1000
+variable        Ar_timestep equal 20000
+
+variable        Dump_name string Sput_${enAr}eV_${seed}
+
+variable        tstep equal 0.0001		# picosecond
+variable        rn equal ${Ar_N}*${Ar_timestep}
+
+# regions and groups ================================================================================
+lattice         diamond 5.44
+region          simbox block 0 20 0 20 -1 30
+create_box      2 simbox
+region          silicon block 0 20 0 20 0 ${zbox}
+create_atoms    1 region silicon
+group           silicon region silicon
+
+region          layer block INF INF INF INF -1 ${z_layer} units box  
+group           layer region layer
+
+# Potentials ======================================================================================
+pair_style hybrid/overlay tersoff/mod lj/cut 8.0 zbl 0.1 5.0
+pair_coeff * * tersoff/mod Si.tersoff.modc Si NULL
+pair_coeff 1 2 zbl 14.0 18.0
+pair_coeff 2 2 lj/cut 0.0103 3.405
+newton on
+
+# masses ==========================================================================================
+mass            1 28.086
+mass            2 39.948
+
+
+# Minimization and  initial heat ==================================================================
+min_style cg
+minimize 1.0e-4 1.0e-6 1000 10000
+
+velocity        all create 300 ${seed} rot yes dist gaussian
+
+# ========================================================================================================
+
+# Regions and groups
+region          therm_bottom  block $(xlo) $(xhi) $(ylo) $(yhi) ${z_layer} ${z_thermo} units box
+group           therm_bottom region therm_bottom 
+fix             nveall all nve
+fix             layer layer setforce 0.0 0.0 0.0
+velocity        layer set 0 0 0
+fix 		therm_bottom therm_bottom langevin 300 300 25 ${seed}
+
+# Ar velocity ============================================= =============================================
+variable        ar_vel equal sqrt(2*${enAr}*1.60219e-19/(39.948*1.66054e-27))/100
+variable        ar_energy equal (39.948*(${ar_vel}/100)^2)/2
+print           "Argon velocity = ${ar_vel} A/ps"
+print           "Argon energy = ${ar_energy} eV"
+
+# Ar deposit ============================================= ===============================================
+region          ardeposit block $(xlo) $(xhi) $(ylo) $(yhi) ${Ar_dep1} ${Ar_dep2} units box
+group           argon region ardeposit
+fix             argon argon deposit ${Ar_N} 2 ${Ar_timestep} ${seed} region ardeposit vz -${ar_vel} -${ar_vel} units box
+
+
+# Neighbors ============================================= ===============================================
+neighbor 2 bin
+neigh_modify every 1 delay 0 check yes
+
+# computes ==================================================================
+compute		all_ke all ke/atom 
+compute         ar_ke_all argon ke
+compute         ar_ke argon ke/atom
+compute         si_ke silicon ke/atom
+
+group           si type 1
+
+variable        deposit_argon equal "step / v_Ar_timestep + 1 "
+variable        nsi equal count(si)
+variable        si_sput equal " v_nsi_ini - v_nsi "
+variable        yield equal "v_si_sput / v_deposit_argon"
+
+
+# Sput out ============================================= =================================================
+
+fix             sputter_check all print ${Ar_timestep} "${deposit_argon} ${yield}" file ${Sput_name}.txt screen no
+
+dump            sput   all custom 50000 ${Dump_name}.dump id type x y z c_all_ke
+
+# thermo style ============================================= =============================================
+thermo          ${Ar_timestep}
+variable        time equal $(dt)*$(step) 
+thermo_style    custom dt time step temp etotal c_ar_ke_all v_deposit_argon v_yield
+thermo_modify   lost ignore
+
+# Run ============================================= =======================================================
+timestep        ${tstep}
+
+fix             dt     all      dt/reset 1 NULL 0.05 0.1 emax 5 units box
+
+write_restart   cell_${enAr}_${Ar_N}_${seed}.restart
+
+run             20005000
+

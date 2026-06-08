@@ -1,0 +1,6 @@
+# SW/ZBL potential for Silicon
+# Format: element1 element2 element3 epsilon sigma a lambda gamma costheta
+#         A B p q tol Z_i Z_j ZBLcut ZBLexpscale
+
+Si Si Si 2.1683 2.0951 1.80 21.0 1.20 -0.33333 7.049556277 0.6022245584
+      4.0 0.0 0.0 14.0 14.0 1.25 8.0
